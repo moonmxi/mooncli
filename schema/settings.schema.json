@@ -202,6 +202,10 @@
           "type": "boolean",
           "default": false
         },
+        "allowClipboardWrite": {
+          "type": "boolean",
+          "default": true
+        },
         "trimTrailingWhitespace": {
           "type": "boolean",
           "default": true

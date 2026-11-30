@@ -240,19 +240,6 @@ impl Session {
         Ok(())
     }
 
-    /// 大段粘贴：分块写入，块之间稍停，避免 ConPTY 或远程端丢字（docs/05 §5）。
-    pub fn write_chunked(&self, data: &[u8]) -> Result<()> {
-        const CHUNK: usize = 1024;
-        if data.len() <= 4 * CHUNK {
-            return self.write(data);
-        }
-        for c in data.chunks(CHUNK) {
-            self.write(c)?;
-            thread::sleep(Duration::from_millis(1));
-        }
-        Ok(())
-    }
-
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         if let Some(m) = self.master.lock().unwrap().as_ref() {
             m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(Error::pty)?;

@@ -68,7 +68,7 @@ jobs:
   # 真正的目标平台：编译、跑测试（ConPTY 下的 pwsh 集成测试）、打安装包、发布
   windows:
     name: Windows 构建与安装包
-    runs-on: windows-latest
+    runs-on: windows-2022
     permissions:
       contents: write
     env:
@@ -128,8 +128,24 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
 
-      - name: WebView2 系统剪贴板与输入法回放
-        timeout-minutes: 3
+      - name: 准备独立 WSL2 测试发行版
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          set-as-default: true
+          additional-packages: python3 util-linux
+      - name: 安装测试使用的 Claude Code CLI
+        shell: pwsh
+        run: |
+          $pack = npm pack @anthropic-ai/claude-code-linux-x64@2.1.269 --ignore-scripts --json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $pack.integrity -ne 'sha512-Ti+9oKbf2p9pJuMMj1Fv+6YzljREpy9cx6SN7NV7Zik/vaaXPxC8u+cDiGF7HnPPJ5HsLbmwKoh3BnE3IhdAeQ==') { throw "CLI package verification failed" }
+          wsl --exec mkdir -p /tmp/mooncli-test-cli
+          wsl --exec tar -xzf $pack.filename --strip-components=1 -C /tmp/mooncli-test-cli
+          wsl --exec /tmp/mooncli-test-cli/claude --version
+          if ($LASTEXITCODE -ne 0) { throw "Claude Code startup failed" }
+      - name: WebView2、WSL2 与 Claude Code 剪贴板回归
+        timeout-minutes: 6
         run: node tools/test_windows_input.mjs
 
       - name: 整理安装包

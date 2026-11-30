@@ -172,7 +172,7 @@ fn with_session<T>(state: &State<'_, AppState>, id: &str, f: impl FnOnce(&Sessio
 
 #[tauri::command]
 fn session_write(state: State<'_, AppState>, id: String, data: String) -> CmdResult<()> {
-    with_session(&state, &id, |s| s.write_chunked(data.as_bytes()))?.map_err(err)
+    with_session(&state, &id, |s| s.write(data.as_bytes()))?.map_err(err)
 }
 
 #[tauri::command]

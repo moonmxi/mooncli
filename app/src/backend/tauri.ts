@@ -32,6 +32,7 @@ const log = (what: string) => (e: unknown) => console.error(`mooncli: ${what}失
 
 export function tauriBackend(): Backend {
   const win = getCurrentWindow();
+  const writes = new Map<string, Promise<void>>();
   return {
     kind: "tauri",
     loadSettings: () => invoke("settings_get"),
@@ -98,7 +99,10 @@ export function tauriBackend(): Backend {
       await invoke("session_create", { ...rest, launchMode: launch ?? null, channel });
     },
     write(id, data) {
-      invoke("session_write", { id, data }).catch(log("发送输入"));
+      const next = (writes.get(id) ?? Promise.resolve())
+        .then(() => invoke<void>("session_write", { id, data })).catch(log("发送输入"));
+      writes.set(id, next);
+      void next.then(() => { if (writes.get(id) === next) writes.delete(id); });
     },
     resize(id, cols, rows) {
       invoke("session_resize", { id, cols, rows }).catch(log("改尺寸"));

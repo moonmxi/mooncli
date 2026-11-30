@@ -65,8 +65,8 @@ export function guardComposition(host: HTMLElement, insert: (text: string) => vo
     }
     remember(e.data, "input");
   };
-  const acceptPaste = (text: string) => {
-    if (pending && pending.source !== "paste" && pending.text === text) { reset(); return false; }
+  const acceptPaste = (text: string, explicit = false) => {
+    if (!explicit && pending && pending.source !== "paste" && pending.text === text) { reset(); return false; }
     remember(text, "paste");
     return true;
   };

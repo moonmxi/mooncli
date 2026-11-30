@@ -42,6 +42,7 @@ export interface AppSettings {
     cursorBlink: boolean;
     smoothScrollMs: number;
     copyOnSelect: boolean;
+    allowClipboardWrite: boolean;
     trimTrailingWhitespace: boolean;
     confirmMultilinePaste: boolean;
     rightClick: "copyPaste" | "menu";
@@ -118,6 +119,7 @@ export const DEFAULTS: AppSettings = {
     cursorBlink: true,
     smoothScrollMs: 120,
     copyOnSelect: false,
+    allowClipboardWrite: true,
     trimTrailingWhitespace: true,
     confirmMultilinePaste: true,
     rightClick: "copyPaste",

@@ -20,6 +20,7 @@ import { CommandBlocks } from "./blocks";
 import { FindBar } from "./FindBar";
 import { readRemoteFrame, readRemoteUsage } from "../agent/remote";
 import { guardComposition } from "./composition";
+import { InputQueue, oscClipboardText } from "./clipboard";
 import { RemoteInput } from "./remoteInput";
 
 interface TermEntry {
@@ -148,6 +149,7 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
   const findOpen = useUi((s) => s.findId === id);
   const liveTheme = useRef(theme);
   liveTheme.current = theme;
+  const pasteDecision = useRef<((ok: boolean) => void) | undefined>(undefined);
   const [paste, setPaste] = useState<string | null>(null);
   /** 找不到 pwsh 7：这个标签页显示安装引导，不显示终端 */
   const [missing, setMissing] = useState(false);
@@ -313,12 +315,25 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
         () => {},
       );
 
+    const inputs = new InputQueue(error => {
+      if (alive) useUi.getState().showNotice("终端输入失败：" + String(error));
+    });
+    let inPaste = false;
+    const write = (data: string) => { if (alive) backend.write(id, data); };
     term.onData((d) => {
       if (!ime.acceptTerminal(d)) return;
       remoteInput.onInput(d);
-      backend.write(id, d);
+      if (inPaste) write(d);
+      else inputs.run(() => write(d));
     });
-    term.onBinary((d) => backend.write(id, d));
+    term.onBinary((d) => inputs.run(() => write(d)));
+    term.parser.registerOscHandler(52, payload => {
+      if (live.current.settings.terminal.allowClipboardWrite && document.hasFocus() && el.contains(document.activeElement)) {
+        const text = oscClipboardText(payload);
+        if (text !== undefined) backend.clipboardWrite(text).catch(error => useUi.getState().showNotice("复制失败：" + String(error)));
+      }
+      return true;
+    });
 
     let resizeTimer = 0;
     term.onResize(({ cols, rows }) => {
@@ -340,7 +355,7 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
     let lastPointer: { x: number; y: number; at: number } | null = null;
     const onMouseUp = (e: MouseEvent) => {
       lastPointer = { x: e.clientX, y: e.clientY, at: Date.now() };
-      if (live.current.settings.terminal.copyOnSelect && term.hasSelection()) copySelection(e.clientX, e.clientY);
+      if (e.button === 0 && live.current.settings.terminal.copyOnSelect && term.hasSelection()) void copySelection(e.clientX, e.clientY, true);
     };
     el.addEventListener("mouseup", onMouseUp);
 
@@ -356,7 +371,7 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
       return { x: screen.left + (sel.end.x - 0.5) * cw, y: screen.top + row * ch };
     };
 
-    const copySelection = async (x?: number, y?: number) => {
+    const copySelection = async (x?: number, y?: number, keepSelection = false) => {
       const s = live.current.settings;
       const selection = term.getSelection();
       const text = cleanCopy(selection, s.terminal.trimTrailingWhitespace);
@@ -376,45 +391,28 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
               : selectionEndPoint();
         useUi.getState().showCopyToast(p.x, p.y, text);
       }
-      if (!s.terminal.copyOnSelect && term.getSelection() === selection) term.clearSelection();
+      if (!keepSelection && term.getSelection() === selection) term.clearSelection();
     };
 
-    // ---- 粘贴：优先使用当前手势的剪贴板快照 ----
-    const doPaste = (text: string) => {
-      if (!text || !ime.acceptPaste(text)) return;
-      const s = live.current.settings;
-      if (s.terminal.confirmMultilinePaste && /\r?\n./.test(text) && !term.modes.bracketedPasteMode) setPaste(text);
-      else term.paste(text);
-    };
-    // A native paste event carries the clipboard snapshot taken at the user's gesture.
-    // Some WebView shortcuts produce no paste event. Read the system clipboard only for those.
-    let gesture: { delivered: boolean } | undefined;
-    let pasteTimer: ReturnType<typeof setTimeout>;
-    const fallbackPaste = async (g: { delivered: boolean }) => {
-      try {
-        const text = await backend.clipboardRead();
-        if (alive && g === gesture && !g.delivered) { g.delivered = true; doPaste(text); }
-      } catch (error) {
-        if (alive && g === gesture && !g.delivered) useUi.getState().showNotice("粘贴失败：" + String(error));
+    const doPaste = async (text: string, explicit: boolean) => {
+      if (!alive || !text || !ime.acceptPaste(text, explicit)) return;
+      if (live.current.settings.terminal.confirmMultilinePaste && /[\r\n]/.test(text) && !term.modes.bracketedPasteMode) {
+        const ok = await new Promise<boolean>(resolve => { pasteDecision.current = resolve; setPaste(text); });
+        if (!ok || !alive) return;
       }
+      inPaste = true;
+      try {
+        // Match upstream xterm's treatment of ESC within a bracketed paste.
+        term.paste(term.modes.bracketedPasteMode ? text.replaceAll("\x1b", "␛") : text);
+      } finally { inPaste = false; }
     };
+    let nativePaste: { handled: boolean } | undefined;
     const pasteFromClipboard = () => {
-      clearTimeout(pasteTimer);
-      const g = beginPaste();
       term.focus();
-      try { document.execCommand("paste"); } catch { /* use system clipboard below */ }
-      if (g.delivered) return;
-      void fallbackPaste(g);
-    };
-
-    const clearGesture = () => { gesture = undefined; clearTimeout(pasteTimer); };
-    let gestureExpiry: ReturnType<typeof setTimeout>;
-    const beginPaste = () => {
-      clearGesture();
-      clearTimeout(gestureExpiry);
-      const g = gesture = { delivered: false };
-      gestureExpiry = setTimeout(() => { if (gesture === g) clearGesture(); }, 1500);
-      return g;
+      const request = nativePaste = { handled: false };
+      try { document.execCommand("paste"); } catch { /* the host clipboard is available below */ }
+      finally { nativePaste = undefined; }
+      if (!request.handled) inputs.read(() => backend.clipboardRead(), text => doPaste(text, true));
     };
     const clipboardKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.altKey || e.metaKey) return;
@@ -423,14 +421,9 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
         (e.shiftKey && !e.ctrlKey && e.key === "Insert");
       if (!paste && !(copy && (term.hasSelection() || e.shiftKey))) return;
       e.stopPropagation();
-      if (paste && !e.repeat) {
-        clearTimeout(pasteTimer);
-        const g = beginPaste();
-        pasteTimer = setTimeout(() => { if (!g.delivered) void fallbackPaste(g); }, 80);
-        return; // Allow the WebView's native paste default action.
-      }
       e.preventDefault();
       if (e.repeat) return;
+      if (paste) return pasteFromClipboard();
       if (term.hasSelection()) void copySelection();
       else useUi.getState().showNotice("按住 Shift 拖选终端文字，再复制");
     };
@@ -443,11 +436,13 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
       e.preventDefault();
       e.stopPropagation();
       const text = e.clipboardData?.getData("text/plain");
+      const explicit = !!nativePaste;
       if (text) {
-        clearTimeout(pasteTimer);
-        if (!gesture?.delivered) doPaste(text);
-        if (gesture) { gesture.delivered = true; clearGesture(); }
-      } else if (!gesture) void fallbackPaste(beginPaste());
+        if (nativePaste) nativePaste.handled = true;
+        inputs.run(() => doPaste(text, explicit));
+      } else if (!explicit) {
+        inputs.read(() => backend.clipboardRead(), value => doPaste(value, false));
+      }
     };
     el.addEventListener("paste", onPaste, true);
 
@@ -527,8 +522,8 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
       el.removeEventListener("paste", onPaste, true);
       el.removeEventListener("contextmenu", onContext, true);
       el.removeEventListener("keydown", clipboardKey, true);
-      clearGesture();
-      clearTimeout(gestureExpiry);
+      pasteDecision.current?.(false);
+      pasteDecision.current = undefined;
       ime.dispose();
       clearTimeout(quotaTimer);
       el.removeEventListener("wheel", onWheel, { capture: true });
@@ -571,7 +566,8 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
 
   const confirmPaste = (ok: boolean) => {
     const t = terminals.get(id);
-    if (ok && live.current.paste && t) t.term.paste(live.current.paste);
+    pasteDecision.current?.(ok);
+    pasteDecision.current = undefined;
     setPaste(null);
     t?.term.focus();
   };

@@ -525,11 +525,14 @@ function TerminalSection({ s, update, reset }: { s: AppSettings; update: Update;
           <Stepper label="最低对比度" value={t.minimumContrastRatio} min={1} max={7} step={0.5} digits={1} unit=": 1" onChange={set("minimumContrastRatio")} />
         </Row>
       </Group>
-      <Group title="复制与粘贴" action={reset((d) => Object.assign(d.terminal, { rightClick: DEFAULTS.terminal.rightClick, copyOnSelect: DEFAULTS.terminal.copyOnSelect, copyToast: DEFAULTS.terminal.copyToast, confirmMultilinePaste: DEFAULTS.terminal.confirmMultilinePaste, trimTrailingWhitespace: DEFAULTS.terminal.trimTrailingWhitespace }))}>
+      <Group title="复制与粘贴" action={reset((d) => Object.assign(d.terminal, { rightClick: DEFAULTS.terminal.rightClick, copyOnSelect: DEFAULTS.terminal.copyOnSelect, allowClipboardWrite: DEFAULTS.terminal.allowClipboardWrite, copyToast: DEFAULTS.terminal.copyToast, confirmMultilinePaste: DEFAULTS.terminal.confirmMultilinePaste, trimTrailingWhitespace: DEFAULTS.terminal.trimTrailingWhitespace }))}>
         <Row label="右键" desc="按住 Shift 右键总是弹出菜单">
           <Segmented label="右键" value={t.rightClick} options={[{ value: "copyPaste", label: "复制 / 粘贴" }, { value: "menu", label: "弹出菜单" }]} onChange={set("rightClick")} />
         </Row>
-        <Row label="选中即复制">
+        <Row label="程序复制文本" desc="允许当前焦点窗格中的程序通过 OSC 52 写入系统剪贴板，包括 WSL 和 SSH 会话。">
+            <Toggle label="程序复制文本" value={t.allowClipboardWrite} onChange={set("allowClipboardWrite")} />
+          </Row>
+          <Row label="选中即复制">
           <Toggle label="选中即复制" value={t.copyOnSelect} onChange={set("copyOnSelect")} />
         </Row>
         <Row label="复制提醒" desc="复制后在鼠标旁边弹出一张小卡片">
