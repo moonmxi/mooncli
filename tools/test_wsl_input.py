@@ -20,7 +20,7 @@ try:
     data = bytearray()
     deadline = time.monotonic() + 45
     # The driver sends four pasted frames, then Enter. Keep any extra bytes for comparison.
-    while not data.endswith(b"\r") and time.monotonic() < deadline:
+    while not data.endswith(b"\x1b[201~\r") and time.monotonic() < deadline:
         if select.select([fd], [], [], 1)[0]:
             data.extend(os.read(fd, 65536))
     (folder / "raw-result").write_bytes(data)

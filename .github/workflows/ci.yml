@@ -139,39 +139,11 @@ jobs:
           retention-days: 3
 
   wsl:
-    name: WSL2 与 Claude Code 输入框
     needs: windows
-    runs-on: windows-2022
     permissions:
+      actions: read
       contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v4
-        with:
-          name: tested-installer
-          path: target/release/bundle/nsis
-      - name: 准备独立 WSL2 测试发行版
-        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4
-        with:
-          distribution: Ubuntu-24.04
-          wsl-version: 2
-          set-as-default: true
-          additional-packages: python3 util-linux
-      - name: 安装测试使用的 Claude Code CLI
-        shell: pwsh
-        run: |
-          $pack = npm pack @anthropic-ai/claude-code-linux-x64@2.1.269 --ignore-scripts --json | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $pack.integrity -ne 'sha512-Ti+9oKbf2p9pJuMMj1Fv+6YzljREpy9cx6SN7NV7Zik/vaaXPxC8u+cDiGF7HnPPJ5HsLbmwKoh3BnE3IhdAeQ==') { throw "CLI package verification failed" }
-          wsl --exec mkdir -p /tmp/mooncli-test-cli
-          wsl --exec tar -xzf $pack.filename --strip-components=1 -C /tmp/mooncli-test-cli
-          wsl --exec /tmp/mooncli-test-cli/claude --version
-          if ($LASTEXITCODE -ne 0) { throw "Claude Code startup failed" }
-      - name: WebView2、WSL2 与 Claude Code 剪贴板回归
-        timeout-minutes: 6
-        run: node tools/test_windows_input.mjs --wsl
+    uses: ./.github/workflows/clipboard-wsl.yml
 
   publish:
     name: 发布已验证安装包
