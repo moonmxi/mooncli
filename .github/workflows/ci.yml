@@ -68,15 +68,9 @@ jobs:
   # 真正的目标平台：编译、跑测试（ConPTY 下的 pwsh 集成测试）、打安装包、发布
   windows:
     name: Windows 构建与安装包
-    runs-on: windows-2022
-    permissions:
-      contents: write
+    runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
-      # 放在这里是为了能在步骤的 if 里判断"有没有配置 SignPath"
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-      # 要发的正式版本：推 v* 标签时是标签名，手动运行时是填的 release，平常为空
-      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -128,6 +122,37 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
 
+      - name: WebView2 系统剪贴板与输入法回放
+        timeout-minutes: 3
+        run: node tools/test_windows_input.mjs
+      - name: 整理安装包
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force unsigned | Out-Null
+          Copy-Item $exe.FullName unsigned/mooncli-setup-x64.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-installer
+          path: unsigned/mooncli-setup-x64.exe
+          retention-days: 3
+
+  wsl:
+    name: WSL2 与 Claude Code 输入框
+    needs: windows
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-installer
+          path: target/release/bundle/nsis
       - name: 准备独立 WSL2 测试发行版
         uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4
         with:
@@ -146,15 +171,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Claude Code startup failed" }
       - name: WebView2、WSL2 与 Claude Code 剪贴板回归
         timeout-minutes: 6
-        run: node tools/test_windows_input.mjs
+        run: node tools/test_windows_input.mjs --wsl
 
-      - name: 整理安装包
-        shell: pwsh
-        run: |
-          $exe = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
-          New-Item -ItemType Directory -Force unsigned | Out-Null
-          Copy-Item $exe.FullName unsigned/mooncli-setup-x64.exe
-
+  publish:
+    name: 发布已验证安装包
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || inputs.release != '')
+    needs: [rust, frontend, wsl]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      PYTHONUTF8: "1"
+      # 放在这里是为了能在步骤的 if 里判断"有没有配置 SignPath"
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # 要发的正式版本：推 v* 标签时是标签名，手动运行时是填的 release，平常为空
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-installer
+          path: unsigned
       # ---- 正式版本（推 v* 标签）：交给 SignPath 免费签名（开源项目计划），见 docs/10 §3 ----
       # 需要的仓库设置：密钥 SIGNPATH_API_TOKEN；变量 SIGNPATH_ORGANIZATION_ID、SIGNPATH_PROJECT_SLUG、
       #   SIGNPATH_SIGNING_POLICY_SLUG（可选 SIGNPATH_ARTIFACT_CONFIGURATION_SLUG）。没配置时发未签名的版本。

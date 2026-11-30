@@ -95,6 +95,7 @@ try {
   const result = await until(async()=> (await readFile(output,"utf8")).trimEnd(),"PTY result");
   assert.deepEqual(result.split(/\r?\n/),["纯文本 clipboard","语音甲","语音乙"]);
   console.log("WebView2 -> ConPTY: Windows clipboard and both IME commits received exactly once.");
+  if (process.argv.includes("--wsl")) {
   const wslPath = path => execFileSync("wsl", ["--exec","wslpath","-u",path.replaceAll("\\","/")], {encoding:"utf8"}).trim();
   const linuxDir = wslPath(dir);
   const runCommand = async (args) => {
@@ -141,6 +142,7 @@ try {
   } catch (error) {
     console.error("CLI output:", (await screen().catch(()=>"")).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,"").slice(-4000));
     throw error;
+  }
   }
 } finally {
   execFileSync("reg", ["delete", policy, "/v", "mooncli.exe", "/f"], {windowsHide:true});
