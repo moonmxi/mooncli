@@ -97,65 +97,63 @@ try {
   assert.deepEqual(result.split(/\r?\n/),["纯文本 clipboard","语音甲","语音乙"]);
   console.log("WebView2 -> ConPTY: Windows clipboard and both IME commits received exactly once.");
   if (process.argv.includes("--wsl")) {
-  const wslPath = path => execFileSync("wsl", ["--exec","wslpath","-u",path.replaceAll("\\","/")], {encoding:"utf8"}).trim();
-  const linuxDir = wslPath(dir);
-  const runCommand = async (args) => {
-    await call("Page.bringToFront", {});
-  await until(() => evaluate("!!document.querySelector('.sdot.s-prompt')"), "next PowerShell prompt");
-    await call("Input.insertText",{text:args.map(psPath).join(" ").replace(/^/, "& ")});
+    const wslPath = path => execFileSync("wsl", ["--exec","wslpath","-u",path.replaceAll("\\","/")], {encoding:"utf8"}).trim();
+    const linuxDir = wslPath(dir);
+    const runCommand = async (args) => {
+      await call("Page.bringToFront", {});
+    await until(() => evaluate("!!document.querySelector('.sdot.s-prompt')"), "next PowerShell prompt");
+      await call("Input.insertText",{text:args.map(psPath).join(" ").replace(/^/, "& ")});
+      await enter();
+    };
+    const key = async (name, vk, modifiers=2) => {
+      for (const type of ["rawKeyDown","keyUp"]) await call("Input.dispatchKeyEvent",{
+        type,modifiers,key:name,code:name.length===1?"Key"+name.toUpperCase():name,windowsVirtualKeyCode:vk,
+      });
+    };
+    const setClip = async (text) => {
+      const file = join(dir,"clip.txt");
+      await writeFile(file,text);
+      execFileSync("pwsh",["-NoProfile","-Command","Set-Clipboard -Value ([IO.File]::ReadAllText("+psPath(file)+"))"],{windowsHide:true});
+    };
+    await runCommand(["wsl","--exec","python3",wslPath(resolve("tools/test_wsl_input.py")),linuxDir]);
+    await until(async()=>{await access(join(dir,"raw-ready"));return true;},"WSL raw reader");
+    await until(() => {
+      const encoded = execFileSync("pwsh", ["-NoProfile","-Command",
+        "[Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string](Get-Clipboard -Raw))))"],
+        {encoding:"utf8",windowsHide:true});
+      return Buffer.from(encoded,"base64").toString("utf8") === "WSL 复制 🌙";
+    }, "WSL copy to Windows clipboard");
+    const sample = "中文🌙 first\r\n" + "界🌙".repeat(1800) + "\nlast";
+    await setClip(sample);
+    await key("v",86); await key("V",86,10); await key("Insert",45,8);
+    await evaluate("document.querySelector('.term-host').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))");
     await enter();
-  };
-  const key = async (name, vk, modifiers=2) => {
-    for (const type of ["rawKeyDown","keyUp"]) await call("Input.dispatchKeyEvent",{
-      type,modifiers,key:name,code:name.length===1?"Key"+name.toUpperCase():name,windowsVirtualKeyCode:vk,
-    });
-  };
-  const setClip = async (text) => {
-    const file = join(dir,"clip.txt");
-    await writeFile(file,text);
-    execFileSync("pwsh",["-NoProfile","-Command","Set-Clipboard -Value ([IO.File]::ReadAllText("+psPath(file)+"))"],{windowsHide:true});
-  };
-  await evaluate("(function(){const decode=window.atob;window.atob=function(v){const s=decode.call(window,v);if(s.includes('\\x1b]52;'))window.__oscSeen=true;return s}})()");
-  await runCommand(["wsl","--exec","python3",wslPath(resolve("tools/test_wsl_input.py")),linuxDir]);
-  await until(async()=>{await access(join(dir,"raw-ready"));return true;},"WSL raw reader");
-  const clipboard64 = execFileSync("pwsh", ["-NoProfile","-Command",
-    "[Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string](Get-Clipboard -Raw))))"],
-    {encoding:"utf8",windowsHide:true});
-  const copied = Buffer.from(clipboard64,"base64").toString("utf8");
-  console.log("WSL copy probe:", JSON.stringify(copied), await evaluate("({focus:document.hasFocus(),active:document.activeElement.className,osc:window.__oscSeen})"));
+    const raw = await until(async()=>await readFile(join(dir,"raw-result"),"utf8"),"WSL input bytes");
+    const frame = "\x1b[200~" + sample.replace(/\r?\n/g,"\r") + "\x1b[201~";
+    const expected = frame.repeat(4)+"\r";
+    if (raw !== expected) {
+      const at = Array.from({length:Math.max(raw.length,expected.length)},(_,i)=>i).find(i=>raw[i]!==expected[i]);
+      throw Error("WSL mismatch at "+at+" lengths "+raw.length+"/"+expected.length+" prefix "+JSON.stringify(raw.slice(0,40))+" suffix "+JSON.stringify(raw.slice(-50)));
+    }
+    console.log("WSL2: UTF-8 OSC 52 copy, four ordered bracketed pastes and immediate Enter passed.");
 
-  const sample = "中文🌙 first\r\n" + "界🌙".repeat(1800) + "\nlast";
-  await setClip(sample);
-  await key("v",86); await key("V",86,10); await key("Insert",45,8);
-  await evaluate("document.querySelector('.term-host').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))");
-  await enter();
-  const raw = await until(async()=>await readFile(join(dir,"raw-result"),"utf8"),"WSL input bytes");
-  const frame = "\x1b[200~" + sample.replace(/\r?\n/g,"\r") + "\x1b[201~";
-  const expected = frame.repeat(4)+"\r";
-  if (raw !== expected) {
-    const at = Array.from({length:Math.max(raw.length,expected.length)},(_,i)=>i).find(i=>raw[i]!==expected[i]);
-    throw Error("WSL mismatch at "+at+" lengths "+raw.length+"/"+expected.length+" prefix "+JSON.stringify(raw.slice(0,40))+" suffix "+JSON.stringify(raw.slice(-50)));
-  }
-  console.log("WSL2: UTF-8 OSC 52 copy, four ordered bracketed pastes and immediate Enter passed.");
-
-  await runCommand(["wsl","--exec","bash",wslPath(resolve("tools/test_claude_input.sh")),linuxDir]);
-  const screen = () => readFile(join(dir,"claude-screen"),"utf8");
-  try {
-    // Claude enables bracketed paste in its TUI. Wait for the prompt, not just process creation.
-    await until(async()=> /shortcuts|bypass permissions|Try "|for help/i.test(await screen()),"Claude Code prompt");
-    const draft = "检查 Claude Code 输入 🌙\nsecond line";
-    await setClip(draft);
-    await key("V",86,10);
-    await sleep(300);
-    await key("g",71);
-    const actual = await until(async()=>readFile(join(dir,"claude-draft"),"utf8"),"Claude Code editor export");
-    assert.equal(actual.replace(/\r\n/g,"\n").replace(/\n$/,""),draft);
-    assert.equal(copied,"WSL 复制 🌙");
-    console.log("Real Claude Code 2.1.269 in WSL2: unsent editor draft matches Windows clipboard.");
-  } catch (error) {
-    console.error("CLI output:", (await screen().catch(()=>"")).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,"").slice(-4000));
-    throw error;
-  }
+    await runCommand(["wsl","--exec","bash",wslPath(resolve("tools/test_claude_input.sh")),linuxDir]);
+    const screen = () => readFile(join(dir,"claude-screen"),"utf8");
+    try {
+      // Claude enables bracketed paste in its TUI. Wait for the prompt, not just process creation.
+      await until(async()=> /shortcuts|bypass permissions|Try "|for help/i.test(await screen()),"Claude Code prompt");
+      const draft = "检查 Claude Code 输入 🌙\nsecond line";
+      await setClip(draft);
+      await key("V",86,10);
+      await sleep(300);
+      await key("g",71);
+      const actual = await until(async()=>readFile(join(dir,"claude-draft"),"utf8"),"Claude Code editor export");
+      assert.equal(actual.replace(/\r\n/g,"\n").replace(/\n$/,""),draft);
+      console.log("Real Claude Code 2.1.269 in WSL2: unsent editor draft matches Windows clipboard.");
+    } catch (error) {
+      console.error("CLI output:", (await screen().catch(()=>"")).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,"").slice(-4000));
+      throw error;
+    }
   }
 } finally {
   execFileSync("reg", ["delete", policy, "/v", "mooncli.exe", "/f"], {windowsHide:true});

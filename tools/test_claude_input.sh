@@ -17,4 +17,4 @@ EDITOR
 chmod 700 "$EDITOR"
 printf '{"hasCompletedOnboarding":true,"theme":"dark","projects":{"%s":{"hasTrustDialogAccepted":true}}}\n' "$PWD" > "$CLAUDE_CONFIG_DIR/.claude.json"
 cp "$CLAUDE_CONFIG_DIR/.claude.json" "$HOME/.claude.json"
-script -qefc '/tmp/mooncli-test-cli/claude --model sonnet' "$1/claude-screen"
+script -qefc '/opt/mooncli-test-cli/claude --model sonnet' "$1/claude-screen"
