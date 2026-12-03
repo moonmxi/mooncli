@@ -12,7 +12,7 @@ export function ZoneClock({ now }: { now: number }) {
   const saved = useSettings((s) => s.settings.timeZone);
   const zone = zones.includes(saved) ? saved : "America/Chicago";
   const formatter = useMemo(() => new Intl.DateTimeFormat("zh-CN", {
-    timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    timeZone: zone, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }), [zone]);
   return <label className="zone-clock" title={zone}>
     <span>{labels[zone] ?? zone.split("/").pop()?.replaceAll("_", " ")} {formatter.format(now)}</span>

@@ -90,7 +90,7 @@ export interface AppSettings {
   keys: Keymap;
 }
 
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 
 export const DEFAULTS: AppSettings = {
   version: SETTINGS_VERSION,
@@ -110,7 +110,7 @@ export const DEFAULTS: AppSettings = {
     overlay: 0.6,
     scope: "terminal",
   },
-  tabs: { position: "left", sidebar: { width: 220, autoCollapse: true }, titleSource: "auto", restoreSession: true },
+  tabs: { position: "left", sidebar: { width: 220, autoCollapse: true }, titleSource: "auto", restoreSession: false },
   terminal: {
     scrollback: 10_000,
     // 3 而不是 4.5：太高会把灰色的联想提示也加深到正文那么深，分不清哪些是输入的（docs/08 §2）
@@ -193,6 +193,7 @@ export function mergeSettings(saved: unknown, defaults: AppSettings = DEFAULTS):
   if ((m.agent.widget.style as string) === "sidebar") m.agent.widget.style = "floating";
   m.agent.widget.opacity = clamp(m.agent.widget.opacity, 0.4, 1);
   m.agent.widget.scale = clamp(m.agent.widget.scale, 0.7, 1.5);
+  if (savedVersion < 3) m.tabs.restoreSession = false;
   m.version = SETTINGS_VERSION;
   m.zoom = clamp(m.zoom, LIMITS.zoom.min, LIMITS.zoom.max);
   m.uiScale = clamp(m.uiScale, LIMITS.uiScale.min, LIMITS.uiScale.max);

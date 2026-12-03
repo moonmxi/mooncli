@@ -7,7 +7,7 @@
   "properties": {
     "version": {
       "type": "number",
-      "default": 2
+      "default": 3
     },
     "theme": {
       "description": "主题名（moon-paper / frost / sakura-dawn / celadon / night-voyage / 导入的 custom-*），或 {light, dark, follow} 跟随系统深浅色",
@@ -167,7 +167,7 @@
         "restoreSession": {
           "description": "打开时恢复上次的标签页",
           "type": "boolean",
-          "default": true
+          "default": false
         }
       }
     },

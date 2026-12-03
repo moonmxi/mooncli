@@ -321,7 +321,7 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
     let inPaste = false;
     const write = (data: string) => { if (alive) backend.write(id, data); };
     term.onData((d) => {
-      if (!ime.acceptTerminal(d)) return;
+      if (!inPaste && !ime.acceptTerminal(d)) return;
       remoteInput.onInput(d);
       if (inPaste) write(d);
       else inputs.run(() => write(d));
