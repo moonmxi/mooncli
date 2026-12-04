@@ -171,7 +171,7 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
       // 方框线、块元素、Powerline 箭头由终端自己画，不依赖字体，对得严丝合缝
       customGlyphs: true,
       // 滚动条左边留一条窄带画命令标记和查找结果
-      overviewRuler: { width: 8 },
+      overviewRuler: { width: 12 },
       windowsPty: navigator.userAgent.includes("Windows") ? { backend: "conpty" } : undefined,
     });
     const fit = new FitAddon();
@@ -180,6 +180,14 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
     term.loadAddon(search);
     term.loadAddon(new WebLinksAddon());
     term.open(el);
+    const syncScrollback = () => {
+      const buffer = term.buffer.active;
+      el.classList.toggle("has-scrollback", buffer.type === "normal" && buffer.baseY > 0);
+    };
+    term.onWriteParsed(syncScrollback);
+    term.onResize(syncScrollback);
+    term.buffer.onBufferChange(syncScrollback);
+    term.onScroll(syncScrollback);
     const ime = guardComposition(el, (text) => term.input(text, true));
     // 字符宽度：优先用完整的 Unicode 15 字素簇规则（组合 emoji、国旗、肤色修饰都算一个宽字符），不行就退回 Unicode 11
     try {

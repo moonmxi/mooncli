@@ -219,6 +219,19 @@ kbd { font-family: var(--ui-font); font-size: 11px; color: var(--textMuted); }
 .term-layer.split.active { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 70%, transparent); }
 .term-host { width: 100%; height: 100%; user-select: text; }
 .term-host .xterm { height: 100%; }
+/* xterm 在鼠标移出后隐藏滑块并停用命中，有历史时保留拖动区域。 */
+.term-host.has-scrollback .xterm-scrollable-element > .scrollbar.vertical {
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 11;
+}
+.term-host.has-scrollback .scrollbar.vertical > .slider {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 42%, transparent);
+}
+.term-host.has-scrollback .scrollbar.vertical > .slider:is(:hover, .active) {
+  background: color-mix(in srgb, var(--text) 65%, transparent);
+}
 /* xterm.css 默认把视口涂成黑色，行数没填满时底部会露出来 */
 .term-host .xterm-viewport { scrollbar-width: thin; background-color: var(--term-bg) !important; }
 
