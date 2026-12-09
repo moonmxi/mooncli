@@ -146,10 +146,19 @@ try {
       await setClip(draft);
       await key("V",86,10);
       await sleep(300);
+      async function reviseSpeech() {
+        const el = document.querySelector(".xterm-helper-textarea");
+        for (const data of ["嗯我们先检查这个代码吧", "我们先检查这个代码。"]) {
+          el.value += data;
+          el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data }));
+          await new Promise(resolve => setTimeout(resolve, 180));
+        }
+      }
+      await evaluate("(" + reviseSpeech.toString() + ")()");
       await key("g",71);
       const actual = await until(async()=>readFile(join(dir,"claude-draft"),"utf8"),"Claude Code editor export");
-      assert.equal(actual.replace(/\r\n/g,"\n").replace(/\n$/,""),draft);
-      console.log("Real Claude Code 2.1.269 in WSL2: unsent editor draft matches Windows clipboard.");
+      assert.equal(actual.replace(/\r\n/g,"\n").replace(/\n$/,""),draft + "我们先检查这个代码。");
+      console.log("Real Claude Code 2.1.269 in WSL2: clipboard and revised dictation match the unsent draft.");
     } catch (error) {
       console.error("CLI output:", (await screen().catch(()=>"")).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,"").slice(-4000));
       throw error;

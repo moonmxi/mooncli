@@ -188,7 +188,11 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
     term.onResize(syncScrollback);
     term.buffer.onBufferChange(syncScrollback);
     term.onScroll(syncScrollback);
-    const ime = guardComposition(el, (text) => term.input(text, true));
+    const ime = guardComposition(el, (text) => {
+      if (/[\r\n]/.test(text)) inputs.run(() => sendPaste(text));
+      else if (term.modes.bracketedPasteMode && text.length > 1) term.paste(text.replaceAll("\x1b", "␛"));
+      else term.input(text, true);
+    });
     // 字符宽度：优先用完整的 Unicode 15 字素簇规则（组合 emoji、国旗、肤色修饰都算一个宽字符），不行就退回 Unicode 11
     try {
       term.loadAddon(new UnicodeGraphemesAddon());
@@ -273,12 +277,13 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
       return msg;
     };
     // 这个终端被卸载后（关标签页、开发时热更新），旧会话迟到的消息（比如它的退出）不能再算到同一个 id 上
+    const decoder = new TextDecoder();
     let alive = true;
     backend
       .create({ id, cols: term.cols, rows: term.rows, cwd: useStore.getState().tabs.find((t) => t.id === id)?.initialCwd, launch }, (msg) => {
         if (!alive) return;
         if (msg.type === "output") {
-          term.write(base64ToBytes(msg.data), () => backend.ack(id, msg.bytes));
+          term.write(decoder.decode(base64ToBytes(msg.data), { stream: true }), () => backend.ack(id, msg.bytes));
           return;
         }
         // 其它消息等前面的输出都画完再处理，保持先后顺序
@@ -329,7 +334,6 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
     let inPaste = false;
     const write = (data: string) => { if (alive) backend.write(id, data); };
     term.onData((d) => {
-      if (!inPaste && !ime.acceptTerminal(d)) return;
       remoteInput.onInput(d);
       if (inPaste) write(d);
       else inputs.run(() => write(d));
@@ -403,7 +407,15 @@ export function TerminalView({ id, active, visible, split, rect, theme, backend,
     };
 
     const doPaste = async (text: string, explicit: boolean) => {
-      if (!alive || !text || !ime.acceptPaste(text, explicit)) return;
+      if (!alive || !text) return;
+      inPaste = true;
+      try {
+        if (!ime.acceptPaste(text, explicit)) return;
+      } finally { inPaste = false; }
+      await sendPaste(text);
+    };
+    const sendPaste = async (text: string) => {
+      if (!alive) return;
       if (live.current.settings.terminal.confirmMultilinePaste && /[\r\n]/.test(text) && !term.modes.bracketedPasteMode) {
         const ok = await new Promise<boolean>(resolve => { pasteDecision.current = resolve; setPaste(text); });
         if (!ok || !alive) return;
