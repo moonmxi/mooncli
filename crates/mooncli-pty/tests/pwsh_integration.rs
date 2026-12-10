@@ -135,6 +135,19 @@ fn pwsh_integration_script_end_to_end() {
     // 私有序列不应该出现在显示的输出里
     assert!(!String::from_utf8_lossy(&rec.out.lock().unwrap()).contains("6973"));
 
+    #[cfg(windows)]
+    {
+        s.write(b"chcp.com 936 > $null\r").unwrap();
+        rec.wait("切换代码页", |r| !r.finished().is_empty());
+        assert_eq!(rec.finished()[0].1, Some(0));
+        rec.updates.lock().unwrap().clear();
+        // 直接写 UTF-8 字节，避免 PowerShell 自动转码或命令回显掩盖错误。
+        s.write(b"[Console]::OpenStandardOutput().Write([Convert]::FromBase64String('5Lit5paH77yM6Lev5b6E44CC4pePG1szOW0='))\r").unwrap();
+        rec.wait("检查原生输出", |r| !r.finished().is_empty());
+        assert!(String::from_utf8_lossy(&rec.out.lock().unwrap()).contains("中文，路径。●"));
+        rec.updates.lock().unwrap().clear();
+    }
+
     // 成功的命令
     s.write(b"Write-Output 'hi there'\r").unwrap();
     rec.wait("第 1 条命令结束", |r| !r.finished().is_empty());

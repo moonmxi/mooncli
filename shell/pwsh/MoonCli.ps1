@@ -15,6 +15,17 @@ $global:__MoonCliLoaded = $true
 # 不让子进程（ssh、claude、嵌套的 pwsh）拿到 nonce，它们发出的标记就不会被当作本机提示符
 Remove-Item Env:MOONCLI_NONCE -ErrorAction SilentlyContinue
 
+# 子进程可以改变共享控制台的代码页，.NET 的 Encoding 属性可能仍缓存着旧值。
+$script:Utf8 = [Text.UTF8Encoding]::new($false)
+function script:RestoreTerminalEncoding {
+    if ($env:OS -ne 'Windows_NT') { return }
+    try {
+        [Console]::OutputEncoding = $script:Utf8
+        [Console]::InputEncoding = $script:Utf8
+    } catch { }
+}
+
+RestoreTerminalEncoding
 $script:E = [char]0x1b
 $script:BEL = [char]0x07
 $script:Running = $false
@@ -51,6 +62,7 @@ function global:prompt {
     # 必须最先读：任何语句都会改写 $?
     $ok = $global:?
     $native = $global:LASTEXITCODE
+    RestoreTerminalEncoding
     $out = ''
     if ($script:Running) {
         $script:Running = $false
@@ -83,6 +95,7 @@ if (Get-Command PSConsoleHostReadLine -ErrorAction SilentlyContinue) {
     function global:PSConsoleHostReadLine {
         $line = & $script:OrigReadLine
         if ($null -ne $line -and $line.Trim()) {
+            RestoreTerminalEncoding
             $script:Running = $true
             $script:ExitAtStart = $global:LASTEXITCODE
             [Console]::Write((Priv 'cmd' @{ text = $line }) + (Mark 'C'))
